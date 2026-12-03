@@ -127,7 +127,7 @@
     <main class="flex-1 flex flex-col lg:flex-row p-2 gap-2 h-[calc(100vh-60px)] overflow-hidden">
         
         <!-- Vänster/Topp: Leaderboard -->
-        <div class="lg:w-1/2 bg-gray-800 rounded shadow flex flex-col border border-gray-700 overflow-hidden shrink-0 h-[45%] lg:h-full">
+        <div class="lg:w-1/2 bg-gray-800 rounded shadow flex flex-col border border-gray-700 overflow-hidden shrink-0 h-[40%] lg:h-full">
             <div class="p-2 border-b border-gray-700 cm-bg-nav shrink-0 flex justify-between items-center">
                 <h2 class="text-sm font-bold cm-text-yellow uppercase tracking-wider">Poängställning</h2>
             </div>
@@ -154,31 +154,32 @@
         </div>
 
         <!-- Höger/Botten: Fotbollsplan -->
-        <div class="lg:w-1/2 bg-gray-800 rounded shadow border border-gray-700 flex flex-col relative overflow-hidden h-[55%] lg:h-full">
-            <div class="absolute top-2 left-2 right-2 z-20 pointer-events-none flex justify-between items-start gap-1.5 font-sans">
-                <div class="bg-black/80 px-2 py-1 rounded shadow border border-gray-600 flex items-center pointer-events-auto">
-                    <h2 id="pitch-team-name" class="text-sm font-bold text-white">Laddar...</h2>
-                    <span id="pitch-team-formation" class="text-[10px] text-gray-400 ml-1 font-mono"></span>
+        <div class="lg:w-1/2 bg-gray-800 rounded shadow border border-gray-700 flex flex-col relative overflow-hidden h-[60%] lg:h-full">
+            <div class="absolute top-1.5 left-2 right-2 z-20 pointer-events-none flex justify-between items-start gap-1.5 font-sans">
+                <div class="bg-black/80 px-2 py-1 rounded shadow border border-gray-600 flex items-center flex-wrap gap-1 pointer-events-auto">
+                    <h2 id="pitch-team-name" class="text-xs sm:text-sm font-bold text-white">Laddar...</h2>
+                    <span id="pitch-header-round" class="text-[10px] sm:text-xs font-bold text-yellow-400"></span>
+                    <span id="pitch-team-formation" class="text-[10px] text-gray-400 font-mono"></span>
                 </div>
-                <div id="pitch-round-status" class="bg-blue-900/80 px-2 py-1 rounded shadow border border-blue-700 text-blue-200 text-xs font-bold text-right">
+                <div id="pitch-round-status" class="bg-blue-900/80 px-2 py-1 rounded shadow border border-blue-700 text-blue-200 text-[10px] sm:text-xs font-bold text-right">
                     Inför Omgång 10
                 </div>
             </div>
 
-            <!-- Scrollbar planvy -->
-            <div class="flex-1 overflow-y-auto p-2 pt-14 pb-4 sm:p-4 sm:pt-16 flex justify-center items-start sm:items-center min-h-0 font-sans relative box-border">
-                <div class="pitch-bg w-full max-w-[280px] sm:max-w-md min-h-[460px] sm:min-h-[500px] h-full sm:h-[95%] max-h-none sm:max-h-full rounded shadow-inner flex flex-col justify-between py-4 sm:py-6 px-1 shrink-0">
+            <!-- Komprimerad planvy som håller allt synligt i sin helhet -->
+            <div class="flex-1 overflow-y-auto p-1.5 pt-10 pb-2 sm:p-3 sm:pt-12 flex justify-center items-center min-h-0 font-sans relative box-border">
+                <div class="pitch-bg w-full max-w-[280px] sm:max-w-md h-full max-h-[540px] rounded shadow-inner flex flex-col justify-center gap-1.5 sm:gap-2.5 py-2 sm:py-3 px-1 shrink-0">
                     <div class="pitch-lines">
                         <div class="penalty-box-top"></div>
                         <div class="center-line"></div>
                         <div class="center-circle"></div>
                         <div class="penalty-box-bottom"></div>
                     </div>
-                    <!-- Spelarzoner komprimerade -->
-                    <div id="row-fwd" class="flex justify-evenly w-full z-10 mt-1"></div>
+                    <!-- Spelarzoner tätt samlade -->
+                    <div id="row-fwd" class="flex justify-evenly w-full z-10"></div>
                     <div id="row-mid" class="flex justify-evenly w-full z-10"></div>
                     <div id="row-def" class="flex justify-evenly w-full z-10"></div>
-                    <div id="row-gk" class="flex justify-center w-full z-10 mb-1"></div>
+                    <div id="row-gk" class="flex justify-center w-full z-10"></div>
                 </div>
             </div>
         </div>
@@ -706,6 +707,11 @@
             return idx > 0 ? ROUNDS[idx - 1] : null;
         }
 
+        function formatRoundDisplay(rId) {
+            if (!rId) return '';
+            return rId === 'slut' ? 'Slutställning' : `Omgång ${rId.replace('r', '')}`;
+        }
+
         // Kontrollerar om ett lag har sparats med resultat för omgången och inte väntar
         function isTeamSavedForRound(teamId, rId) {
             if (roundLocks[rId]) return true;
@@ -1015,17 +1021,18 @@
 
             const currentActiveOrLocked = getLatestActiveOrLockedRound();
             let roundText = "Inför Omgång 10";
-            if (currentActiveOrLocked === 'slut') roundText = "Slutställning";
-            else if (currentActiveOrLocked) roundText = `Omgång ${currentActiveOrLocked.replace('r','')}`;
+            if (currentActiveOrLocked) roundText = formatRoundDisplay(currentActiveOrLocked);
             
             if(!comp) {
                 document.getElementById('pitch-round-status').innerText = roundText;
                 document.getElementById('pitch-team-name').innerText = 'Inga lag';
+                document.getElementById('pitch-header-round').innerText = '';
                 document.getElementById('pitch-team-formation').innerText = '';
                 return;
             }
 
             document.getElementById('pitch-team-name').innerText = comp.name;
+            document.getElementById('pitch-header-round').innerText = `• ${roundText}`;
             
             const myTeams = JSON.parse(localStorage.getItem('ff_my_teams') || '[]');
             const isAdmin = localStorage.getItem('ff_admin_auth') === 'true';
@@ -1035,8 +1042,8 @@
             const isVisible = isCompetitionLocked || isAdmin || isMyTeam;
 
             document.getElementById('pitch-team-formation').innerHTML = `
-                ${isVisible ? (comp.formation || '4-3-3') : ''}
-                ${canEdit ? `<button id="btn-edit-team" onclick="editTeam('${comp.id}')" class="ml-2 text-[10px] bg-blue-600 hover:bg-blue-500 text-white px-1.5 py-0.5 rounded shadow pointer-events-auto ${isCompetitionLocked ? 'hidden' : ''}">Genomför spelarbyten</button>` : ''}
+                ${isVisible ? `(${comp.formation || '4-3-3'})` : ''}
+                ${canEdit ? `<button id="btn-edit-team" onclick="editTeam('${comp.id}')" class="ml-1 text-[10px] bg-blue-600 hover:bg-blue-500 text-white px-1.5 py-0.5 rounded shadow pointer-events-auto ${isCompetitionLocked ? 'hidden' : ''}">Genomför spelarbyten</button>` : ''}
             `;
 
             if (!isVisible) {
@@ -1063,8 +1070,9 @@
                 const ptsGoals = roundDec(rawGoals * 2);
                 const ptsAssists = roundDec(rawAssists * 1);
                 
-                const isWaiting = targetRound && !roundLocks[targetRound] && !isPlayerSavedForRound(pid, targetRound);
-                const waitIcon = isWaiting ? ' ⏳' : '';
+                const isPlayerDone = targetRound && isPlayerSavedForRound(pid, targetRound);
+                const isWaiting = targetRound && !roundLocks[targetRound] && !isPlayerDone;
+                const statusIcon = isPlayerDone ? ' ✅' : (isWaiting ? ' ⏳' : '');
                 
                 let waitTextHtml = '';
                 if(isWaiting) {
@@ -1073,18 +1081,18 @@
                     waitTextHtml = `<div class="text-yellow-400 text-[9px] font-bold text-center mb-1 bg-yellow-900/50 rounded py-0.5 border border-yellow-700 leading-tight">⏳ Väntar på ${rName}<br><span class="text-[8px] text-gray-300 font-normal">Statistik efter ${prevName}</span></div>`;
                 }
 
-                const tooltipPosClass = (p.pos === 'FWD' || p.pos === 'MID') ? 'top-full mt-2' : 'bottom-full mb-2';
+                const tooltipPosClass = (p.pos === 'FWD' || p.pos === 'MID') ? 'top-full mt-1' : 'bottom-full mb-1';
 
                 const div = document.createElement('div');
                 div.className = 'relative flex flex-col items-center justify-end tooltip-container cursor-pointer focus:outline-none';
                 
                 div.innerHTML = `
-                    ${getJerseySvg(p.team, "w-8 h-8 sm:w-12 sm:h-12 mb-0.5 sm:mb-1")}
+                    ${getJerseySvg(p.team, "w-8 h-8 sm:w-12 sm:h-12 mb-0.5")}
                     <div class="bg-gray-900/90 text-white text-[9px] sm:text-[10px] font-bold px-1 sm:px-2 py-0.5 rounded-t text-center whitespace-nowrap border border-gray-700 border-b-0 shadow-md leading-none z-10 w-full pointer-events-none">
                         ${p.name}
                     </div>
                     <div class="bg-gray-800 text-green-400 text-[9px] sm:text-[10px] font-bold px-1 sm:px-2 py-0.5 rounded-b text-center whitespace-nowrap border border-gray-700 shadow-md leading-none z-10 w-full pointer-events-none">
-                        ${finalPts} p${waitIcon}
+                        ${finalPts} p${statusIcon}
                     </div>
                     
                     <div class="player-tooltip absolute ${tooltipPosClass} bg-black/95 text-white text-[10px] sm:text-xs p-2 rounded shadow-2xl border border-gray-600 w-44 z-[100] hidden">
@@ -1236,14 +1244,14 @@
             pData.forEach(p => {
                 const isMyPlayer = myPlayerIds.has(p.id);
                 const tr = document.createElement('tr');
-                const prevBadge = p.isWaiting 
-                    ? `<span class="text-[9px] text-yellow-400 font-normal ml-1">⏳ (Efter ${p.effectiveRound ? p.effectiveRound.replace('r','omg ') : 'start'})</span>` 
-                    : '';
+                const roundTag = p.effectiveRound 
+                    ? `<span class="text-[9px] font-normal ml-1 ${p.isWaiting ? 'text-yellow-400' : 'text-gray-400'}">(${formatRoundDisplay(p.effectiveRound)})${p.isWaiting ? ' ⏳' : ''}</span>`
+                    : (p.isWaiting ? `<span class="text-[9px] text-yellow-400 font-normal ml-1">(Inför Omgång 10) ⏳</span>` : '');
                 
                 tr.className = `cursor-pointer stats-player-row transition ${isMyPlayer ? 'bg-[#000050] border-l-4 border-[#FFFF00]' : 'hover:bg-gray-700/50'}`;
                 tr.onclick = (e) => openStatsPlayerDetails(e, p.id, p.name, p.pos, p.team, p.tG, p.tA, p.tPts);
                 tr.innerHTML = `
-                    <td class="p-1.5 font-bold ${isMyPlayer ? 'text-[#FFFF00]' : ''}">${p.name}${prevBadge}</td>
+                    <td class="p-1.5 font-bold ${isMyPlayer ? 'text-[#FFFF00]' : ''}">${p.name}${roundTag}</td>
                     <td class="p-1.5 text-gray-400">${p.pos}</td>
                     <td class="p-1.5 text-gray-400 flex items-center gap-1.5">${getJerseySvg(p.team, "w-4 h-4 shrink-0")} <span class="truncate">${TEAMS[p.team].name}</span></td>
                     <td class="p-1.5 text-center text-green-400 font-bold">${p.tPts}${p.isWaiting ? ' ⏳' : ''}</td>
@@ -1264,12 +1272,12 @@
             tData.sort((a, b) => b.tLp - a.tLp);
 
             document.getElementById('stats-teams-tbody').innerHTML = tData.map(t => {
-                const prevBadge = t.isWaiting 
-                    ? `<span class="text-[9px] text-yellow-400 font-normal ml-1">⏳ (Efter ${t.effectiveRound ? t.effectiveRound.replace('r','omg ') : 'start'})</span>` 
-                    : '';
+                const roundTag = t.effectiveRound 
+                    ? `<span class="text-[9px] font-normal ml-1 ${t.isWaiting ? 'text-yellow-400' : 'text-gray-400'}">(${formatRoundDisplay(t.effectiveRound)})${t.isWaiting ? ' ⏳' : ''}</span>`
+                    : (t.isWaiting ? `<span class="text-[9px] text-yellow-400 font-normal ml-1">(Inför Omgång 10) ⏳</span>` : '');
                 return `
                 <tr class="hover:bg-gray-700/50">
-                    <td class="p-1.5 font-bold flex items-center gap-2">${getJerseySvg(t.id, "w-5 h-5 sm:w-6 sm:h-6 shrink-0")} <span class="truncate">${t.name}${prevBadge}</span></td>
+                    <td class="p-1.5 font-bold flex items-center gap-2">${getJerseySvg(t.id, "w-5 h-5 sm:w-6 sm:h-6 shrink-0")} <span class="truncate">${t.name}${roundTag}</span></td>
                     <td class="p-1.5 text-center">${t.tGf}</td>
                     <td class="p-1.5 text-center">${t.tGa}</td>
                     <td class="p-1.5 text-center">${t.tLp}</td>
@@ -1427,6 +1435,7 @@
                     renderPitch(currentSelectedTeam); 
                 } else {
                     document.getElementById('pitch-team-name').innerText = 'Inga lag';
+                    document.getElementById('pitch-header-round').innerText = '';
                     document.getElementById('pitch-team-formation').innerText = '';
                     ['GK', 'DEF', 'MID', 'FWD'].forEach(pos => document.getElementById(`row-${pos.toLowerCase()}`).innerHTML = '');
                 }
