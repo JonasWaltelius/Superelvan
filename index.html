@@ -137,12 +137,12 @@
                     <thead>
                         <tr class="text-gray-400 border-b border-gray-700 uppercase bg-gray-900/50 sticky top-0 z-10">
                             <th class="p-1 sm:p-2 font-semibold">Deltagare</th>
-                            <th class="p-1 sm:p-1.5 font-semibold text-center">R10</th>
-                            <th class="p-1 sm:p-1.5 font-semibold text-center">R15</th>
-                            <th class="p-1 sm:p-1.5 font-semibold text-center">R20</th>
-                            <th class="p-1 sm:p-1.5 font-semibold text-center">R25</th>
-                            <th class="p-1 sm:p-1.5 font-semibold text-center">R30</th>
-                            <th class="p-1 sm:p-1.5 font-semibold text-center">Slut</th>
+                            <th id="th-r10" class="p-1 sm:p-1.5 font-semibold text-center">R10</th>
+                            <th id="th-r15" class="p-1 sm:p-1.5 font-semibold text-center">R15</th>
+                            <th id="th-r20" class="p-1 sm:p-1.5 font-semibold text-center">R20</th>
+                            <th id="th-r25" class="p-1 sm:p-1.5 font-semibold text-center">R25</th>
+                            <th id="th-r30" class="p-1 sm:p-1.5 font-semibold text-center">R30</th>
+                            <th id="th-slut" class="p-1 sm:p-1.5 font-semibold text-center">Slut</th>
                             <th class="p-1 sm:p-2 font-bold text-center text-green-400">Totalt</th>
                         </tr>
                     </thead>
@@ -435,7 +435,7 @@
 
                     <!-- Spelare Vy -->
                     <div id="admin-view-spelare" class="hidden flex-col gap-2">
-                        <div id="admin-players-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-1 sm:gap-1.5">
+                        <div id="admin-players-grid" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-1.5">
                             <!-- Fylls med spelarkort -->
                         </div>
                     </div>
@@ -706,33 +706,85 @@
             return idx > 0 ? ROUNDS[idx - 1] : null;
         }
 
-        function getLatestActiveOrLockedRound() {
-            let active = null;
-            for (let i = ROUNDS.length - 1; i >= 0; i--) {
-                const r = ROUNDS[i];
-                if (roundLocks[r] || isRoundFilled(r)) {
-                    active = r;
-                    break;
-                }
-            }
-            return active || 'r10';
+        // Kontrollerar om ett lag har sparats med resultat för omgången och inte väntar
+        function isTeamSavedForRound(teamId, rId) {
+            if (roundLocks[rId]) return true;
+            if (!statsState.teams[teamId] || !statsState.teams[teamId][rId]) return false;
+            const t = statsState.teams[teamId][rId];
+            if (t.waiting) return false;
+            return t.saved === true || (t.lp + t.gf + t.ga + t.titles) > 0;
         }
 
+        // Kontrollerar om en spelare har uppdaterats och sparats för omgången
+        function isPlayerSavedForRound(pid, rId) {
+            if (roundLocks[rId]) return true;
+            const teamId = PLAYERS[pid].team;
+            if (!isTeamSavedForRound(teamId, rId)) return false;
+            if (!statsState.players[pid] || !statsState.players[pid][rId]) return false;
+            const p = statsState.players[pid][rId];
+            return p.done === true || (p.goals + p.assists) > 0;
+        }
+
+        // Returnerar omgången som senast påbörjats eller låsts
+        function getLatestActiveOrLockedRound() {
+            for (let i = ROUNDS.length - 1; i >= 0; i--) {
+                const r = ROUNDS[i];
+                if (roundLocks[r] || isRoundStarted(r)) {
+                    return r;
+                }
+            }
+            return null;
+        }
+
+        // Kontrollerar om någon data eller "väntar"-bock satts för omgången
+        function isRoundStarted(rId) {
+            const { players, teams } = getActiveEntities();
+            if (teams.length === 0 && players.length === 0) return false;
+            let started = false;
+            teams.forEach(t => { 
+                if (statsState.teams[t.id] && statsState.teams[t.id][rId]) {
+                    const s = statsState.teams[t.id][rId];
+                    if (s.saved || s.waiting || (s.lp + s.gf + s.ga + s.titles) > 0) started = true;
+                }
+            });
+            players.forEach(p => { 
+                if (statsState.players[p.id] && statsState.players[p.id][rId]) {
+                    const s = statsState.players[p.id][rId];
+                    if (s.done || (s.goals + s.assists) > 0) started = true;
+                }
+            });
+            return started;
+        }
+
+        // Finner omgången som pågår/är aktuell just nu
         function getActiveRound() {
             return ROUNDS.find(r => !roundLocks[r]) || 'slut';
         }
 
+        // Hämtar effektiv omgång för ett lag (backar till föregående omgång om laget ej är sparat eller väntar)
         function getEffectiveRoundForTeam(teamId, targetRound) {
-            if (!targetRound) targetRound = getLatestActiveOrLockedRound();
-            if (statsState.teams[teamId] && statsState.teams[teamId][targetRound] && statsState.teams[teamId][targetRound].waiting) {
+            if (!targetRound) return null;
+            if (!isTeamSavedForRound(teamId, targetRound)) {
                 let prev = getPreviousRound(targetRound);
                 while (prev) {
-                    if (!statsState.teams[teamId][prev] || !statsState.teams[teamId][prev].waiting) {
-                        return prev;
-                    }
+                    if (isTeamSavedForRound(teamId, prev)) return prev;
                     prev = getPreviousRound(prev);
                 }
-                return prev;
+                return null;
+            }
+            return targetRound;
+        }
+
+        // Hämtar effektiv omgång för en spelare (backar till föregående omgång om spelaren ej är sparad/klar)
+        function getEffectiveRoundForPlayer(pid, targetRound) {
+            if (!targetRound) return null;
+            if (!isPlayerSavedForRound(pid, targetRound)) {
+                let prev = getPreviousRound(targetRound);
+                while (prev) {
+                    if (isPlayerSavedForRound(pid, prev)) return prev;
+                    prev = getPreviousRound(prev);
+                }
+                return null;
             }
             return targetRound;
         }
@@ -796,11 +848,11 @@
         function initializeData() {
             Object.keys(TEAMS).forEach(t => { 
                 if(!statsState.teams[t]) statsState.teams[t] = {};
-                ROUNDS.forEach(r => { if(!statsState.teams[t][r]) statsState.teams[t][r] = {lp:0, gf:0, ga:0, titles:0, waiting:false}; });
+                ROUNDS.forEach(r => { if(!statsState.teams[t][r]) statsState.teams[t][r] = {lp:0, gf:0, ga:0, titles:0, waiting:false, saved:false}; });
             });
             Object.keys(PLAYERS).forEach(p => { 
                 if(!statsState.players[p]) statsState.players[p] = {};
-                ROUNDS.forEach(r => { if(!statsState.players[p][r]) statsState.players[p][r] = {goals:0, assists:0}; });
+                ROUNDS.forEach(r => { if(!statsState.players[p][r]) statsState.players[p][r] = {goals:0, assists:0, done:false}; });
             });
 
             db.collection("superelvan").doc("globalState").onSnapshot(doc => {
@@ -816,11 +868,23 @@
 
                     Object.keys(TEAMS).forEach(t => { 
                         if(!statsState.teams[t]) statsState.teams[t] = {};
-                        ROUNDS.forEach(r => { if(!statsState.teams[t][r]) statsState.teams[t][r] = {lp:0, gf:0, ga:0, titles:0, waiting:false}; });
+                        ROUNDS.forEach(r => { 
+                            if(!statsState.teams[t][r]) statsState.teams[t][r] = {lp:0, gf:0, ga:0, titles:0, waiting:false, saved:false};
+                            if(statsState.teams[t][r].saved === undefined) {
+                                const s = statsState.teams[t][r];
+                                s.saved = roundLocks[r] || ((s.lp + s.gf + s.ga + s.titles) > 0 && !s.waiting);
+                            }
+                        });
                     });
                     Object.keys(PLAYERS).forEach(p => { 
                         if(!statsState.players[p]) statsState.players[p] = {};
-                        ROUNDS.forEach(r => { if(!statsState.players[p][r]) statsState.players[p][r] = {goals:0, assists:0}; });
+                        ROUNDS.forEach(r => { 
+                            if(!statsState.players[p][r]) statsState.players[p][r] = {goals:0, assists:0, done:false};
+                            if(statsState.players[p][r].done === undefined) {
+                                const s = statsState.players[p][r];
+                                s.done = roundLocks[r] || ((s.goals + s.assists) > 0);
+                            }
+                        });
                     });
 
                     updateAdminLockBtn();
@@ -866,26 +930,42 @@
 
         function getCompScores(comp) {
             let scores = { r10: 0, r15: 0, r20: 0, r25: 0, r30: 0, slut: 0, total: 0 };
+            let waitingByRound = { r10: false, r15: false, r20: false, r25: false, r30: false, slut: false };
             const latestRound = getLatestActiveOrLockedRound();
             
             comp.squad.forEach(pid => { 
                 const p = PLAYERS[pid];
                 const pos = p.pos;
                 ROUNDS.forEach(r => {
-                    const effectiveR = getEffectiveRoundForTeam(p.team, r);
+                    const effectiveR = getEffectiveRoundForPlayer(pid, r);
                     if (effectiveR) {
                         scores[r] += calcIndPts(pid, effectiveR) + calcTeamPts(p.team, effectiveR, pos);
+                    }
+                    if (!roundLocks[r] && !isPlayerSavedForRound(pid, r)) {
+                        waitingByRound[r] = true;
                     }
                 }); 
             });
             ROUNDS.forEach(r => scores[r] = roundDec(scores[r]));
             scores.total = latestRound ? scores[latestRound] : 0;
+            scores.isWaitingLatest = latestRound ? (!roundLocks[latestRound] && waitingByRound[latestRound]) : false;
+            scores.waitingByRound = waitingByRound;
             return scores;
         }
 
         function renderLeaderboard() {
             const tbody = document.getElementById('leaderboard-body');
             tbody.innerHTML = '';
+
+            // Uppdatera rubriker med ✅ för avslutade/låsta omgångar
+            ROUNDS.forEach(r => {
+                const th = document.getElementById(`th-${r}`);
+                if (th) {
+                    const base = r === 'slut' ? 'Slut' : r.toUpperCase();
+                    th.innerHTML = roundLocks[r] ? `${base} ✅` : base;
+                }
+            });
+
             if (COMPETITORS.length === 0) return tbody.innerHTML = `<tr><td colspan="8" class="text-center p-4 text-gray-500">Inga lag skapade ännu.</td></tr>`;
 
             const sorted = [...COMPETITORS].sort((a, b) => getCompScores(b).total - getCompScores(a).total);
@@ -902,10 +982,13 @@
                 tr.className = `cursor-pointer transition-colors ${isSelected ? 'border-l-4 border-l-green-400' : 'border-l-4 border-l-transparent'} ${isMyTeam ? 'bg-[#000050] outline outline-2 outline-[#FFFF00]' : 'hover:bg-gray-800'}`;
                 tr.onclick = () => { currentSelectedTeam = comp.id; renderLeaderboard(); renderPitch(comp.id); };
 
-                // Visar "-" för omgångar som ännu inte är igång/har fyllts i
                 const formatRoundScore = (rId) => {
-                    return (roundLocks[rId] || isRoundFilled(rId)) ? s[rId] : '-';
+                    if (!roundLocks[rId] && !isRoundStarted(rId)) return '-';
+                    const waitIcon = (!roundLocks[rId] && s.waitingByRound[rId]) ? ' ⏳' : '';
+                    return `${s[rId]}${waitIcon}`;
                 };
+
+                const totalWaitIcon = s.isWaitingLatest ? ' ⏳' : '';
 
                 tr.innerHTML = `
                     <td class="p-1 sm:p-2 font-bold flex items-center gap-1 sm:gap-2 truncate max-w-[120px] sm:max-w-[180px]">
@@ -919,7 +1002,7 @@
                     <td class="p-1 sm:p-1.5 text-center text-gray-400 font-mono">${formatRoundScore('r25')}</td>
                     <td class="p-1 sm:p-1.5 text-center text-gray-400 font-mono">${formatRoundScore('r30')}</td>
                     <td class="p-1 sm:p-1.5 text-center text-gray-400 font-mono">${formatRoundScore('slut')}</td>
-                    <td class="p-1 sm:p-2 text-center text-green-400 font-bold font-mono bg-gray-900/40">${s.total}</td>
+                    <td class="p-1 sm:p-2 text-center text-green-400 font-bold font-mono bg-gray-900/40">${s.total}${totalWaitIcon}</td>
                 `;
                 tbody.appendChild(tr);
             });
@@ -963,11 +1046,10 @@
 
             document.getElementById('pitch-round-status').innerText = roundText;
             const targetRound = getLatestActiveOrLockedRound();
-            const activeRound = getActiveRound();
 
             comp.squad.forEach(pid => {
                 const p = PLAYERS[pid];
-                const effectiveRound = getEffectiveRoundForTeam(p.team, targetRound);
+                const effectiveRound = getEffectiveRoundForPlayer(pid, targetRound);
                 
                 let rawGoals = 0, rawAssists = 0, totTeam = 0, totPts = 0;
                 if (effectiveRound && statsState.players[pid] && statsState.players[pid][effectiveRound]) {
@@ -981,14 +1063,14 @@
                 const ptsGoals = roundDec(rawGoals * 2);
                 const ptsAssists = roundDec(rawAssists * 1);
                 
-                const isWaiting = activeRound && statsState.teams[p.team] && statsState.teams[p.team][activeRound] && statsState.teams[p.team][activeRound].waiting;
+                const isWaiting = targetRound && !roundLocks[targetRound] && !isPlayerSavedForRound(pid, targetRound);
                 const waitIcon = isWaiting ? ' ⏳' : '';
                 
                 let waitTextHtml = '';
                 if(isWaiting) {
-                    let rName = activeRound === 'slut' ? 'Slutställning' : activeRound.replace('r','omgång ');
-                    let prevName = effectiveRound ? (effectiveRound === 'slut' ? 'Slutställning' : effectiveRound.replace('r','omgång ')) : 'start';
-                    waitTextHtml = `<div class="text-yellow-400 text-[9px] font-bold text-center mb-1 bg-yellow-900/50 rounded py-0.5 border border-yellow-700 leading-tight">⏳ Väntar på ${rName}<br><span class="text-[8px] text-gray-300 font-normal">Statistik från ${prevName}</span></div>`;
+                    let rName = targetRound === 'slut' ? 'Slutställning' : targetRound.replace('r','omgång ');
+                    let prevName = effectiveRound ? (effectiveRound === 'slut' ? 'Slutställning' : effectiveRound.replace('r','omgång ')) : 'start (0p)';
+                    waitTextHtml = `<div class="text-yellow-400 text-[9px] font-bold text-center mb-1 bg-yellow-900/50 rounded py-0.5 border border-yellow-700 leading-tight">⏳ Väntar på ${rName}<br><span class="text-[8px] text-gray-300 font-normal">Statistik efter ${prevName}</span></div>`;
                 }
 
                 const tooltipPosClass = (p.pos === 'FWD' || p.pos === 'MID') ? 'top-full mt-2' : 'bottom-full mb-2';
@@ -1071,7 +1153,7 @@
             document.getElementById('stats-player-details').classList.add('hidden');
         }
 
-        function openStatsPlayerDetails(e, pid, name, pos, tid, tG, tA, tPts, rawT, rawGf, rawGa) {
+        function openStatsPlayerDetails(e, pid, name, pos, tid, tG, tA, tPts) {
             e.stopPropagation();
             const popup = document.getElementById('stats-player-details');
             
@@ -1082,7 +1164,7 @@
             document.getElementById('spd-a-pts').innerText = (tA*1) + 'p';
             
             const targetRound = getLatestActiveOrLockedRound();
-            const effectiveRound = getEffectiveRoundForTeam(tid, targetRound);
+            const effectiveRound = getEffectiveRoundForPlayer(pid, targetRound);
             
             let lpPts = 0, gfPts = 0, gaPts = 0;
             if(effectiveRound && statsState.teams[tid] && statsState.teams[tid][effectiveRound]) {
@@ -1104,13 +1186,12 @@
             
             document.getElementById('spd-tot-pts').innerText = tPts + 'p';
 
-            const activeRound = getActiveRound();
-            const isWaiting = activeRound && statsState.teams[tid] && statsState.teams[tid][activeRound] && statsState.teams[tid][activeRound].waiting;
+            const isWaiting = targetRound && !roundLocks[targetRound] && !isPlayerSavedForRound(pid, targetRound);
             const spdWait = document.getElementById('spd-wait-warning');
             if(isWaiting) {
-                let rName = activeRound === 'slut' ? 'Slutställning' : activeRound.replace('r','omgång ');
-                let prevName = effectiveRound ? (effectiveRound === 'slut' ? 'Slutställning' : effectiveRound.replace('r','omgång ')) : 'start';
-                spdWait.innerHTML = `⏳ Väntar på ${rName}<br><span class="text-[9px] text-gray-300 font-normal">Statistik från ${prevName}</span>`;
+                let rName = targetRound === 'slut' ? 'Slutställning' : targetRound.replace('r','omgång ');
+                let prevName = effectiveRound ? (effectiveRound === 'slut' ? 'Slutställning' : effectiveRound.replace('r','omgång ')) : 'start (0p)';
+                spdWait.innerHTML = `⏳ Väntar på ${rName}<br><span class="text-[9px] text-gray-300 font-normal">Statistik efter ${prevName}</span>`;
                 spdWait.classList.remove('hidden');
             } else {
                 spdWait.classList.add('hidden');
@@ -1132,21 +1213,20 @@
         function renderStats() {
             const { players, teams } = getActiveEntities();
             const targetRound = getLatestActiveOrLockedRound();
-            const activeRound = getActiveRound();
             
             const myTeams = JSON.parse(localStorage.getItem('ff_my_teams') || '[]');
             let myPlayerIds = new Set();
             COMPETITORS.forEach(c => { if(myTeams.includes(c.id)) c.squad.forEach(pid => myPlayerIds.add(pid)); });
             
             const pData = players.map(p => {
-                const effectiveRound = getEffectiveRoundForTeam(p.team, targetRound);
+                const effectiveRound = getEffectiveRoundForPlayer(p.id, targetRound);
                 let tG = 0, tA = 0, tPts = 0;
                 if (effectiveRound && statsState.players[p.id] && statsState.players[p.id][effectiveRound]) {
                     tG = statsState.players[p.id][effectiveRound].goals;
                     tA = statsState.players[p.id][effectiveRound].assists;
                     tPts = calcIndPts(p.id, effectiveRound) + calcTeamPts(p.team, effectiveRound, p.pos);
                 }
-                const isWaiting = activeRound && statsState.teams[p.team] && statsState.teams[p.team][activeRound] && statsState.teams[p.team][activeRound].waiting;
+                const isWaiting = targetRound && !roundLocks[targetRound] && !isPlayerSavedForRound(p.id, targetRound);
                 return { ...p, tG, tA, tPts: roundDec(tPts), isWaiting, effectiveRound };
             });
             pData.sort((a, b) => b.tPts - a.tPts);
@@ -1156,16 +1236,17 @@
             pData.forEach(p => {
                 const isMyPlayer = myPlayerIds.has(p.id);
                 const tr = document.createElement('tr');
-                const prevLabel = p.effectiveRound ? ` (Statistik från ${p.effectiveRound.replace('r','omg ')})` : '';
-                const waitIcon = p.isWaiting ? ` <span title="Väntar på match${prevLabel}">⏳</span>` : '';
+                const prevBadge = p.isWaiting 
+                    ? `<span class="text-[9px] text-yellow-400 font-normal ml-1">⏳ (Efter ${p.effectiveRound ? p.effectiveRound.replace('r','omg ') : 'start'})</span>` 
+                    : '';
                 
                 tr.className = `cursor-pointer stats-player-row transition ${isMyPlayer ? 'bg-[#000050] border-l-4 border-[#FFFF00]' : 'hover:bg-gray-700/50'}`;
                 tr.onclick = (e) => openStatsPlayerDetails(e, p.id, p.name, p.pos, p.team, p.tG, p.tA, p.tPts);
                 tr.innerHTML = `
-                    <td class="p-1.5 font-bold ${isMyPlayer ? 'text-[#FFFF00]' : ''}">${p.name}</td>
+                    <td class="p-1.5 font-bold ${isMyPlayer ? 'text-[#FFFF00]' : ''}">${p.name}${prevBadge}</td>
                     <td class="p-1.5 text-gray-400">${p.pos}</td>
                     <td class="p-1.5 text-gray-400 flex items-center gap-1.5">${getJerseySvg(p.team, "w-4 h-4 shrink-0")} <span class="truncate">${TEAMS[p.team].name}</span></td>
-                    <td class="p-1.5 text-center text-green-400 font-bold">${p.tPts}${waitIcon}</td>
+                    <td class="p-1.5 text-center text-green-400 font-bold">${p.tPts}${p.isWaiting ? ' ⏳' : ''}</td>
                 `;
                 tbodyP.appendChild(tr);
             });
@@ -1177,17 +1258,18 @@
                     tGf = statsState.teams[t.id][effectiveRound].gf; tGa = statsState.teams[t.id][effectiveRound].ga;
                     tLp = statsState.teams[t.id][effectiveRound].lp; tTit = statsState.teams[t.id][effectiveRound].titles;
                 }
-                const isWaiting = activeRound && statsState.teams[t.id] && statsState.teams[t.id][activeRound] && statsState.teams[t.id][activeRound].waiting;
+                const isWaiting = targetRound && !roundLocks[targetRound] && !isTeamSavedForRound(t.id, targetRound);
                 return { ...t, tGf, tGa, tLp, tTit, isWaiting, effectiveRound };
             });
             tData.sort((a, b) => b.tLp - a.tLp);
 
             document.getElementById('stats-teams-tbody').innerHTML = tData.map(t => {
-                const prevLabel = t.effectiveRound ? ` (Statistik från ${t.effectiveRound.replace('r','omg ')})` : '';
-                const waitIcon = t.isWaiting ? ` <span title="Väntar på match${prevLabel}">⏳</span>` : '';
+                const prevBadge = t.isWaiting 
+                    ? `<span class="text-[9px] text-yellow-400 font-normal ml-1">⏳ (Efter ${t.effectiveRound ? t.effectiveRound.replace('r','omg ') : 'start'})</span>` 
+                    : '';
                 return `
                 <tr class="hover:bg-gray-700/50">
-                    <td class="p-1.5 font-bold flex items-center gap-2">${getJerseySvg(t.id, "w-5 h-5 sm:w-6 sm:h-6 shrink-0")} <span class="truncate">${t.name}${waitIcon}</span></td>
+                    <td class="p-1.5 font-bold flex items-center gap-2">${getJerseySvg(t.id, "w-5 h-5 sm:w-6 sm:h-6 shrink-0")} <span class="truncate">${t.name}${prevBadge}</span></td>
                     <td class="p-1.5 text-center">${t.tGf}</td>
                     <td class="p-1.5 text-center">${t.tGa}</td>
                     <td class="p-1.5 text-center">${t.tLp}</td>
@@ -1384,20 +1466,7 @@
         }
 
         function isRoundFilled(rId) {
-            const { players, teams } = getActiveEntities();
-            if (teams.length === 0 && players.length === 0) return false;
-            let sum = 0;
-            teams.forEach(t => { 
-                if (statsState.teams[t.id] && statsState.teams[t.id][rId]) {
-                    sum += statsState.teams[t.id][rId].lp + statsState.teams[t.id][rId].gf + statsState.teams[t.id][rId].ga + statsState.teams[t.id][rId].titles; 
-                }
-            });
-            players.forEach(p => { 
-                if (statsState.players[p.id] && statsState.players[p.id][rId]) {
-                    sum += statsState.players[p.id][rId].goals + statsState.players[p.id][rId].assists; 
-                }
-            });
-            return sum > 0;
+            return isRoundStarted(rId);
         }
 
         function openAdmin() {
@@ -1444,6 +1513,7 @@
         }
 
         function switchAdminSubTab(tab) {
+            if(currentAdminMainTab === 'results' && !roundLocks[currentAdminRoundId]) captureAdminUIState(currentAdminRoundId);
             currentAdminSubTab = tab;
             buildAdminUI();
         }
@@ -1515,7 +1585,7 @@
             if (teams.length === 0) tBody.innerHTML = '<tr><td colspan="6" class="p-4 text-center">Inga lag valda.</td></tr>';
             
             teams.sort((a,b) => a.name.localeCompare(b.name)).forEach(t => {
-                const s = (statsState.teams[t.id] && statsState.teams[t.id][currentAdminRoundId]) ? statsState.teams[t.id][currentAdminRoundId] : {lp:0, gf:0, ga:0, titles:0, waiting:false};
+                const s = (statsState.teams[t.id] && statsState.teams[t.id][currentAdminRoundId]) ? statsState.teams[t.id][currentAdminRoundId] : {lp:0, gf:0, ga:0, titles:0, waiting:false, saved:false};
                 tBody.innerHTML += `
                     <tr class="hover:bg-gray-700/50">
                         <td class="p-2 flex items-center gap-2">
@@ -1523,29 +1593,45 @@
                             <span class="font-bold truncate text-[10px] sm:text-xs w-16 sm:w-24">${t.name}</span>
                         </td>
                         <td class="p-1 text-center w-12 sm:w-14"><input type="checkbox" id="adm_t_${t.id}_wait" ${s.waiting ? 'checked' : ''} class="w-4 h-4 cursor-pointer" ${isLocked?'disabled':''}></td>
-                        <td class="p-1 text-center w-12 sm:w-14"><input type="number" id="adm_t_${t.id}_lp" value="${s.lp}" class="w-full bg-gray-900 border border-gray-600 rounded p-1 text-center text-xs text-white focus:border-blue-500" ${isLocked?'disabled':''}></td>
-                        <td class="p-1 text-center w-12 sm:w-14"><input type="number" id="adm_t_${t.id}_gf" value="${s.gf}" class="w-full bg-gray-900 border border-gray-600 rounded p-1 text-center text-xs text-white focus:border-blue-500" ${isLocked?'disabled':''}></td>
-                        <td class="p-1 text-center w-12 sm:w-14"><input type="number" id="adm_t_${t.id}_ga" value="${s.ga}" class="w-full bg-gray-900 border border-gray-600 rounded p-1 text-center text-xs text-white focus:border-blue-500" ${isLocked?'disabled':''}></td>
-                        <td class="p-1 text-center w-12 sm:w-14"><input type="number" id="adm_t_${t.id}_ti" value="${s.titles}" class="w-full bg-gray-900 border border-yellow-600/50 rounded p-1 text-center text-xs text-yellow-100 focus:border-yellow-500" ${isLocked?'disabled':''}></td>
+                        <td class="p-1 text-center w-12 sm:w-14"><input type="number" id="adm_t_${t.id}_lp" value="${s.lp}" onfocus="if(this.value=='0')this.value=''" onblur="if(this.value=='')this.value='0'" class="w-full bg-gray-900 border border-gray-600 rounded p-1 text-center text-xs text-white focus:border-blue-500" ${isLocked?'disabled':''}></td>
+                        <td class="p-1 text-center w-12 sm:w-14"><input type="number" id="adm_t_${t.id}_gf" value="${s.gf}" onfocus="if(this.value=='0')this.value=''" onblur="if(this.value=='')this.value='0'" class="w-full bg-gray-900 border border-gray-600 rounded p-1 text-center text-xs text-white focus:border-blue-500" ${isLocked?'disabled':''}></td>
+                        <td class="p-1 text-center w-12 sm:w-14"><input type="number" id="adm_t_${t.id}_ga" value="${s.ga}" onfocus="if(this.value=='0')this.value=''" onblur="if(this.value=='')this.value='0'" class="w-full bg-gray-900 border border-gray-600 rounded p-1 text-center text-xs text-white focus:border-blue-500" ${isLocked?'disabled':''}></td>
+                        <td class="p-1 text-center w-12 sm:w-14"><input type="number" id="adm_t_${t.id}_ti" value="${s.titles}" onfocus="if(this.value=='0')this.value=''" onblur="if(this.value=='')this.value='0'" class="w-full bg-gray-900 border border-yellow-600/50 rounded p-1 text-center text-xs text-yellow-100 focus:border-yellow-500" ${isLocked?'disabled':''}></td>
                     </tr>
                 `;
             });
 
-            // SPELARE
+            // SPELARE (Aktiveras endast när lagets resultat sparats för omgången och ej är "Väntar")
             const pGrid = document.getElementById('admin-players-grid');
             pGrid.innerHTML = '';
             if (players.length === 0) pGrid.innerHTML = '<div class="p-4 text-center col-span-full">Inga spelare valda.</div>';
             players.sort((a,b) => a.team.localeCompare(b.team) || a.name.localeCompare(b.name)).forEach(p => {
-                const s = (statsState.players[p.id] && statsState.players[p.id][currentAdminRoundId]) ? statsState.players[p.id][currentAdminRoundId] : {goals:0, assists:0};
+                const s = (statsState.players[p.id] && statsState.players[p.id][currentAdminRoundId]) ? statsState.players[p.id][currentAdminRoundId] : {goals:0, assists:0, done:false};
+                const teamReady = isTeamSavedForRound(p.team, currentAdminRoundId);
+                const disabledAttr = (isLocked || !teamReady) ? 'disabled' : '';
+                const cardOpacity = (!isLocked && !teamReady) ? 'opacity-40' : '';
+                const statusHint = (!isLocked && !teamReady) ? '<span class="text-[7px] text-yellow-400">Spara lag först</span>' : '';
+
                 pGrid.innerHTML += `
-                    <div class="bg-gray-800 p-1 sm:p-1.5 border border-gray-700 rounded flex justify-between items-center shadow-sm hover:bg-gray-700/50">
+                    <div class="bg-gray-800 p-1.5 border border-gray-700 rounded flex justify-between items-center shadow-sm hover:bg-gray-700/50 ${cardOpacity}">
                         <div class="flex flex-col truncate pr-1">
                             <span class="font-bold text-[10px] sm:text-xs truncate">${p.name}</span>
                             <span class="text-[8px] text-gray-500 uppercase flex items-center gap-1 mt-0.5">${getJerseySvg(p.team, "w-3 h-3 shrink-0")} ${p.team} - ${p.pos}</span>
+                            ${statusHint}
                         </div>
-                        <div class="flex gap-1 shrink-0">
-                            <div class="flex flex-col items-center"><span class="text-[7px] text-gray-400 mb-0.5">Mål</span><input type="number" id="adm_p_${p.id}_g" value="${s.goals}" class="w-8 sm:w-9 bg-gray-900 border border-gray-600 rounded p-0.5 text-center text-[10px] sm:text-xs text-white focus:border-green-500" onfocus="if(this.value=='0')this.value=''" onblur="if(this.value=='')this.value='0'" ${isLocked?'disabled':''}></div>
-                            <div class="flex flex-col items-center"><span class="text-[7px] text-gray-400 mb-0.5">Ass</span><input type="number" id="adm_p_${p.id}_a" value="${s.assists}" class="w-8 sm:w-9 bg-gray-900 border border-gray-600 rounded p-0.5 text-center text-[10px] sm:text-xs text-white focus:border-green-500" onfocus="if(this.value=='0')this.value=''" onblur="if(this.value=='')this.value='0'" ${isLocked?'disabled':''}></div>
+                        <div class="flex gap-1.5 shrink-0 items-center">
+                            <div class="flex flex-col items-center">
+                                <span class="text-[7px] text-gray-400 mb-0.5">Mål</span>
+                                <input type="number" id="adm_p_${p.id}_g" value="${s.goals}" class="w-8 sm:w-9 bg-gray-900 border border-gray-600 rounded p-0.5 text-center text-[10px] sm:text-xs text-white focus:border-green-500" onfocus="if(this.value=='0')this.value=''" onblur="if(this.value=='')this.value='0'" ${disabledAttr}>
+                            </div>
+                            <div class="flex flex-col items-center">
+                                <span class="text-[7px] text-gray-400 mb-0.5">Ass</span>
+                                <input type="number" id="adm_p_${p.id}_a" value="${s.assists}" class="w-8 sm:w-9 bg-gray-900 border border-gray-600 rounded p-0.5 text-center text-[10px] sm:text-xs text-white focus:border-green-500" onfocus="if(this.value=='0')this.value=''" onblur="if(this.value=='')this.value='0'" ${disabledAttr}>
+                            </div>
+                            <div class="flex flex-col items-center">
+                                <span class="text-[7px] text-gray-400 mb-0.5">Klar</span>
+                                <input type="checkbox" id="adm_p_${p.id}_done" ${s.done ? 'checked' : ''} class="w-4 h-4 sm:w-5 sm:h-5 cursor-pointer accent-green-500" ${disabledAttr}>
+                            </div>
                         </div>
                     </div>
                 `;
@@ -1573,22 +1659,43 @@
             const { players, teams } = getActiveEntities();
             teams.forEach(t => {
                 if(!statsState.teams[t.id]) statsState.teams[t.id] = {};
-                if(!statsState.teams[t.id][rId]) statsState.teams[t.id][rId] = {lp:0, gf:0, ga:0, titles:0, waiting:false};
+                if(!statsState.teams[t.id][rId]) statsState.teams[t.id][rId] = {lp:0, gf:0, ga:0, titles:0, waiting:false, saved:false};
                 
                 const lp=document.getElementById(`adm_t_${t.id}_lp`), gf=document.getElementById(`adm_t_${t.id}_gf`), ga=document.getElementById(`adm_t_${t.id}_ga`), ti=document.getElementById(`adm_t_${t.id}_ti`), wait=document.getElementById(`adm_t_${t.id}_wait`);
-                if(lp) statsState.teams[t.id][rId].lp = parseFloat(lp.value)||0;
-                if(gf) statsState.teams[t.id][rId].gf = parseFloat(gf.value)||0;
-                if(ga) statsState.teams[t.id][rId].ga = parseFloat(ga.value)||0;
-                if(ti) statsState.teams[t.id][rId].titles = parseFloat(ti.value)||0;
-                if(wait) statsState.teams[t.id][rId].waiting = wait.checked;
+                if(lp) {
+                    const lpVal = parseFloat(lp.value)||0;
+                    const gfVal = parseFloat(gf.value)||0;
+                    const gaVal = parseFloat(ga.value)||0;
+                    const tiVal = parseFloat(ti.value)||0;
+                    const isWait = wait ? wait.checked : false;
+
+                    statsState.teams[t.id][rId].lp = lpVal;
+                    statsState.teams[t.id][rId].gf = gfVal;
+                    statsState.teams[t.id][rId].ga = gaVal;
+                    statsState.teams[t.id][rId].titles = tiVal;
+                    statsState.teams[t.id][rId].waiting = isWait;
+
+                    if (isWait) {
+                        statsState.teams[t.id][rId].saved = false;
+                    } else if ((lpVal + gfVal + gaVal + tiVal) > 0) {
+                        statsState.teams[t.id][rId].saved = true;
+                    }
+                }
             });
             players.forEach(p => {
                 if(!statsState.players[p.id]) statsState.players[p.id] = {};
-                if(!statsState.players[p.id][rId]) statsState.players[p.id][rId] = {goals:0, assists:0};
+                if(!statsState.players[p.id][rId]) statsState.players[p.id][rId] = {goals:0, assists:0, done:false};
 
-                const g=document.getElementById(`adm_p_${p.id}_g`), a=document.getElementById(`adm_p_${p.id}_a`);
-                if(g) statsState.players[p.id][rId].goals = parseFloat(g.value)||0;
-                if(a) statsState.players[p.id][rId].assists = parseFloat(a.value)||0;
+                const g=document.getElementById(`adm_p_${p.id}_g`), a=document.getElementById(`adm_p_${p.id}_a`), done=document.getElementById(`adm_p_${p.id}_done`);
+                if(g && !g.disabled) {
+                    const gVal = parseFloat(g.value)||0;
+                    const aVal = parseFloat(a.value)||0;
+                    statsState.players[p.id][rId].goals = gVal;
+                    statsState.players[p.id][rId].assists = aVal;
+                    if(done) {
+                        statsState.players[p.id][rId].done = done.checked || ((gVal + aVal) > 0);
+                    }
+                }
             });
         }
 
@@ -1607,23 +1714,22 @@
             const { players, teams } = getActiveEntities();
             teams.forEach(t => {
                 if(!statsState.teams[t.id]) statsState.teams[t.id] = {};
-                if(!statsState.teams[t.id][currentAdminRoundId]) statsState.teams[t.id][currentAdminRoundId] = {lp:0, gf:0, ga:0, titles:0, waiting:false};
-
-                statsState.teams[t.id][currentAdminRoundId].lp = randInt(12, 28);
-                statsState.teams[t.id][currentAdminRoundId].gf = randInt(15, 60);
-                statsState.teams[t.id][currentAdminRoundId].ga = randInt(5, 45);
-                statsState.teams[t.id][currentAdminRoundId].titles = (currentAdminRoundId === 'slut' && Math.random() > 0.8) ? 1 : 0;
+                statsState.teams[t.id][currentAdminRoundId] = {
+                    lp: randInt(12, 28),
+                    gf: randInt(15, 60),
+                    ga: randInt(5, 45),
+                    titles: (currentAdminRoundId === 'slut' && Math.random() > 0.8) ? 1 : 0,
+                    waiting: false,
+                    saved: true
+                };
             });
             players.forEach(p => {
                 if(!statsState.players[p.id]) statsState.players[p.id] = {};
-                if(!statsState.players[p.id][currentAdminRoundId]) statsState.players[p.id][currentAdminRoundId] = {goals:0, assists:0};
-
                 let g = 0, a = 0;
                 if(p.pos === 'FWD') { g = randInt(2, 8); a = randInt(1, 4); }
                 else if(p.pos === 'MID') { g = randInt(1, 4); a = randInt(2, 7); }
                 else if(p.pos === 'DEF') { g = randInt(0, 1); a = randInt(0, 2); }
-                statsState.players[p.id][currentAdminRoundId].goals = g;
-                statsState.players[p.id][currentAdminRoundId].assists = a;
+                statsState.players[p.id][currentAdminRoundId] = { goals: g, assists: a, done: true };
             });
             saveToCloud();
             showMsg(`Simulerade poäng för ${currentAdminRoundId === 'slut' ? 'Slutställning' : currentAdminRoundId.replace('r','Omgång ')}.`);
@@ -1636,11 +1742,11 @@
             const { players, teams } = getActiveEntities();
             teams.forEach(t => { 
                 if(!statsState.teams[t.id]) statsState.teams[t.id] = {};
-                statsState.teams[t.id][currentAdminRoundId] = {lp:0, gf:0, ga:0, titles:0, waiting:false}; 
+                statsState.teams[t.id][currentAdminRoundId] = {lp:0, gf:0, ga:0, titles:0, waiting:false, saved:false}; 
             });
             players.forEach(p => { 
                 if(!statsState.players[p.id]) statsState.players[p.id] = {};
-                statsState.players[p.id][currentAdminRoundId] = {goals:0, assists:0}; 
+                statsState.players[p.id][currentAdminRoundId] = {goals:0, assists:0, done:false}; 
             });
             saveToCloud();
             showMsg(`Återställde poäng för ${currentAdminRoundId === 'slut' ? 'Slutställning' : currentAdminRoundId.replace('r','Omgång ')}.`);
